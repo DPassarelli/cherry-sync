@@ -16,3 +16,4 @@ reviews:
         treat every changed or removed assertion as suspect: name the expectation
         that changed, and ask whether the old expectation was wrong or the test was
         bent to let the code pass.
+  profile: assertive
