@@ -88,7 +88,10 @@ func TestLargeSetHint(t *testing.T) {
 	for _, s := range segments {
 		plain.WriteString(s.text)
 	}
-	if got, want := plain.String(), "enter to sync all 1,234 · ctrl-c to cancel"; got != want {
+	got := plain.String()
+
+	want := "enter to sync all 1,234 · ctrl-c to cancel"
+	if got != want {
 		t.Errorf("hint text = %q, want %q", got, want)
 	}
 }

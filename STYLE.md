@@ -34,6 +34,7 @@ if err != nil {
 **Scope of the rule:**
 
 - Applies to `if`.
+- An init that assigns nothing (`if record(x); ok`) is lifted too. It binds no variable, so it gains none of the scoping an assignment init offers, and it only hides a call, possibly with side effects, in front of the condition.
 - The comma-ok form keeps its init — `if _, ok := m[key]; !ok`, `if v, ok := x.(T); ok`, `if v, ok := <-ch; ok`. The second result exists only to be the condition, so there is no assignment to lift away from it; splitting the form leaves a dangling line and leaks a dead boolean into the block. This covers only map index, type assertion, and channel receive — an ordinary call returning `(T, bool)` follows the main rule.
 - `for` loops keep `for i := 0; i < n; i++` — the init is part of the loop's defining shape.
 - Type switches keep `switch v := x.(type)` — the binding is the point.
@@ -94,6 +95,7 @@ Go lets a function return any number of values, but a long return list is a desi
 **Why never a cleanup `func()`:**
 
 - Returning `cleanup func()` leaks a resource's lifecycle to the caller and depends on them remembering `defer cleanup()` — a forgotten defer is a leak the function could have prevented. Own the resource inside the function; if a resource genuinely must outlive the call, return a value with a `Close` method (the `io.Closer` convention) rather than a bare func, so the obligation is typed and discoverable.
+- The same goes for `func() error`, the shape a `Close`-like cleanup takes when it can fail. It hands the caller the same obligation, and leaves it just as untyped. A named type whose underlying type is either form counts too.
 
 **The worked example.** `compare`'s exclusion step used to be `excludeFile(source, destination) (string, int, bool, func(), error)` — five returns, one a temp-file cleanup func the caller had to defer. The func existed only because the patterns were written to a temp file for rsync's `--exclude-from`. Passing them as repeated `--exclude=` args instead removed the file (and the cleanup, and three I/O error paths), collapsing the signature to `localExclusions(source, destination) (exclusions, error)` — an idiomatic value-plus-error, the data named in a struct.
 
