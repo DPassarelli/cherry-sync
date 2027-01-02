@@ -143,13 +143,13 @@ func Run(ctx context.Context, r *command.Runner, source, destination string, pro
 	if exc.inWorkTree {
 		progress.report("building the list")
 		dir, _ := localSyncDir(source, destination)
-		kept, dropped, err := dropIgnoredActions(ctx, r, dir, actions)
+		split, err := dropIgnoredActions(ctx, r, dir, actions)
 		if err != nil {
 			return Result{}, err
 		}
-		actions = kept
-		withheld = dropped
-		excluded = mergeExcluded(excluded, dropped)
+		actions = split.kept
+		withheld = split.dropped
+		excluded = mergeExcluded(excluded, split.dropped)
 	}
 	actions = withCounterparts(ctx, r, source, destination, actions, progress)
 	return Result{Actions: actions, Withheld: withheld, Excluded: excluded, GitDirExcluded: gitDirHidden(stdout), CsyncTomlExcluded: exc.csyncToml}, nil

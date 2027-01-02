@@ -184,7 +184,11 @@ func theRowAfterThatLinesFirstRowShouldBeginWith(ctx context.Context, prefix str
 // thatIHaveRunInATerminal starts csync under a pseudo-terminal and waits for the
 // picker to be ready for keys.
 func thatIHaveRunInATerminal(ctx context.Context, command string) (context.Context, error) {
-	ctx, args, err := resolveCsyncArgs(ctx, command)
+	ctx, err := mirrorRemote(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	args, err := resolveCsyncArgs(ctx, command)
 	if err != nil {
 		return ctx, err
 	}

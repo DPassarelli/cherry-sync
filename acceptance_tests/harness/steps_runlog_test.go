@@ -17,24 +17,24 @@ import (
 	"github.com/cucumber/godog"
 )
 
-// parseLogAt reads the run log at path and returns it parsed, along with the raw
-// contents for error messages. It is the one place the log steps turn a path into a
+// parseLogAt reads the run log at path and returns it parsed, raw text included for
+// error messages. It is the one place the log steps turn a path into a
 // ParsedLog, so each reads structured fields rather than matching substrings.
-func parseLogAt(path string) (ParsedLog, string, error) {
+func parseLogAt(path string) (ParsedLog, error) {
 	content, err := os.ReadFile(path) // #nosec G304 -- path is the log this suite created under its own tempdir
 	if err != nil {
-		return ParsedLog{}, "", fmt.Errorf("run log at %q: %w", path, err)
+		return ParsedLog{}, fmt.Errorf("run log at %q: %w", path, err)
 	}
-	return parseLog(string(content)), string(content), nil
+	return parseLog(string(content)), nil
 }
 
 // locatedLog returns the parsed log the scenario found under XDG_STATE_HOME (via
 // `I look for the log file`), for the steps that read it while csync is still
 // blocked at the prompt — before csync has disclosed the path itself.
-func locatedLog(ctx context.Context) (ParsedLog, string, error) {
+func locatedLog(ctx context.Context) (ParsedLog, error) {
 	path, _ := ctx.Value(foundLogKey{}).(string)
 	if path == "" {
-		return ParsedLog{}, "", fmt.Errorf("no run log was located; missing a step that looks for it?")
+		return ParsedLog{}, fmt.Errorf("no run log was located; missing a step that looks for it?")
 	}
 	return parseLogAt(path)
 }
@@ -45,12 +45,12 @@ func locatedLog(ctx context.Context) (ParsedLog, string, error) {
 // the record to the known version the harness injected (see report-version): a log
 // that named some other build, or named none, fails here.
 func theLogShouldRecordThatTheVersionWas(ctx context.Context, want string) error {
-	log, content, err := locatedLog(ctx)
+	log, err := locatedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if log.Version != want {
-		return fmt.Errorf("run log records version %q, want %q; contents:\n%s", log.Version, want, content)
+		return fmt.Errorf("run log records version %q, want %q; contents:\n%s", log.Version, want, log.Raw)
 	}
 	return nil
 }
@@ -62,13 +62,13 @@ func theLogShouldRecordThatTheVersionWas(ctx context.Context, want string) error
 // destructive run cannot be re-run to recover. It keys on the "exec <name>"
 // pairing, not the name alone, so the name appearing elsewhere cannot satisfy it.
 func theLogShouldRecordRunningForTheComparison(ctx context.Context, name string) error {
-	log, content, err := locatedLog(ctx)
+	log, err := locatedLog(ctx)
 	if err != nil {
 		return err
 	}
 	_, ok := log.command(name)
 	if !ok {
-		return fmt.Errorf("run log records no command %q; contents:\n%s", name, content)
+		return fmt.Errorf("run log records no command %q; contents:\n%s", name, log.Raw)
 	}
 	return nil
 }
@@ -80,13 +80,13 @@ func theLogShouldRecordRunningForTheComparison(ctx context.Context, name string)
 // than any flag keeps the check to the fidelity fact that matters — the transfer was
 // recorded at all — and off the argv composition a refactor might change.
 func theLogShouldRecordTheTransferThatRan(ctx context.Context) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	rsyncs := log.commands("rsync")
 	if len(rsyncs) < 2 {
-		return fmt.Errorf("run log records %d rsync command(s), want the comparison and the transfer; contents:\n%s", len(rsyncs), content)
+		return fmt.Errorf("run log records %d rsync command(s), want the comparison and the transfer; contents:\n%s", len(rsyncs), log.Raw)
 	}
 	return nil
 }
@@ -117,16 +117,16 @@ func theLogShouldRecordTheComparisonsFailingExitCode(ctx context.Context) error 
 	if want == 0 {
 		return fmt.Errorf("csync surfaced exit status 0, which is not a failure to test")
 	}
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	cmd, ok := log.command("rsync")
 	if !ok {
-		return fmt.Errorf("run log records no rsync command; contents:\n%s", content)
+		return fmt.Errorf("run log records no rsync command; contents:\n%s", log.Raw)
 	}
 	if cmd.ExitCode != want {
-		return fmt.Errorf("run log records rsync exit=%d, want %d (what csync reported); contents:\n%s", cmd.ExitCode, want, content)
+		return fmt.Errorf("run log records rsync exit=%d, want %d (what csync reported); contents:\n%s", cmd.ExitCode, want, log.Raw)
 	}
 	return nil
 }
@@ -163,16 +163,16 @@ func theLogShouldRecordWhatRsyncSaidAboutTheFailure(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	cmd, ok := log.command("rsync")
 	if !ok {
-		return fmt.Errorf("run log records no rsync command; contents:\n%s", content)
+		return fmt.Errorf("run log records no rsync command; contents:\n%s", log.Raw)
 	}
 	if cmd.Stderr == "" {
-		return fmt.Errorf("run log records no stderr for the rsync that failed; contents:\n%s", content)
+		return fmt.Errorf("run log records no stderr for the rsync that failed; contents:\n%s", log.Raw)
 	}
 	r := captured(ctx)
 	if !strings.Contains(r.Stderr, cmd.Stderr) {
@@ -192,12 +192,12 @@ var wholeMillisRE = regexp.MustCompile(`^(\d+)ms$`)
 // disclosed, so that a scenario asking what a log contains fails only on the content it
 // names; whether csync says where it logged is a separate behavior with its own
 // scenarios, and coupling the two made one break redden both.
-func resolvedLog(ctx context.Context) (ParsedLog, string, error) {
+func resolvedLog(ctx context.Context) (ParsedLog, error) {
 	path, _ := ctx.Value(foundLogKey{}).(string)
 	if path == "" {
 		found, err := theOneRunLog(ctx)
 		if err != nil {
-			return ParsedLog{}, "", err
+			return ParsedLog{}, err
 		}
 		path = found
 	}
@@ -208,15 +208,15 @@ func resolvedLog(ctx context.Context) (ParsedLog, string, error) {
 // that its stated count and its list agree on how many changes csync found. Checking the
 // count and the list length together catches a record whose header and body disagree.
 func theLogShouldRecordNClassifiedChanges(ctx context.Context, n int) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasClassified {
-		return fmt.Errorf("run log records no classified-changes line; contents:\n%s", content)
+		return fmt.Errorf("run log records no classified-changes line; contents:\n%s", log.Raw)
 	}
 	if log.ClassifiedCount != n || len(log.Classified) != n {
-		return fmt.Errorf("run log records classified count=%d over a list of %d, want %d of each; contents:\n%s", log.ClassifiedCount, len(log.Classified), n, content)
+		return fmt.Errorf("run log records classified count=%d over a list of %d, want %d of each; contents:\n%s", log.ClassifiedCount, len(log.Classified), n, log.Raw)
 	}
 	return nil
 }
@@ -226,15 +226,15 @@ func theLogShouldRecordNClassifiedChanges(ctx context.Context, n int) error {
 // 0) from "never recorded a selection at all", so "record 0 selected changes" still
 // demands the record be present.
 func theLogShouldRecordNSelectedChanges(ctx context.Context, n int) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasSelected {
-		return fmt.Errorf("run log records no selected-changes line; contents:\n%s", content)
+		return fmt.Errorf("run log records no selected-changes line; contents:\n%s", log.Raw)
 	}
 	if log.SelectedCount != n || len(log.Selected) != n {
-		return fmt.Errorf("run log records selected count=%d over a list of %d, want %d of each; contents:\n%s", log.SelectedCount, len(log.Selected), n, content)
+		return fmt.Errorf("run log records selected count=%d over a list of %d, want %d of each; contents:\n%s", log.SelectedCount, len(log.Selected), n, log.Raw)
 	}
 	return nil
 }
@@ -243,12 +243,12 @@ func theLogShouldRecordNSelectedChanges(ctx context.Context, n int) error {
 // changes csync recorded classifying — that the record names the actual changes, not
 // just a count.
 func theClassifiedChangesShouldInclude(ctx context.Context, verb, path string) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.has(log.Classified, verb, path) {
-		return fmt.Errorf("run log's classified changes do not include %s %q; got %+v; contents:\n%s", verb, path, log.Classified, content)
+		return fmt.Errorf("run log's classified changes do not include %s %q; got %+v; contents:\n%s", verb, path, log.Classified, log.Raw)
 	}
 	return nil
 }
@@ -256,12 +256,12 @@ func theClassifiedChangesShouldInclude(ctx context.Context, verb, path string) e
 // theSelectedChangesShouldInclude asserts a specific verb/path pair is among the changes
 // the user selected — the record that a removal, say, was actually taken and applied.
 func theSelectedChangesShouldInclude(ctx context.Context, verb, path string) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.has(log.Selected, verb, path) {
-		return fmt.Errorf("run log's selected changes do not include %s %q; got %+v; contents:\n%s", verb, path, log.Selected, content)
+		return fmt.Errorf("run log's selected changes do not include %s %q; got %+v; contents:\n%s", verb, path, log.Selected, log.Raw)
 	}
 	return nil
 }
@@ -272,17 +272,17 @@ func theSelectedChangesShouldInclude(ctx context.Context, verb, path string) err
 // were. It reads through the facade, which keeps the excluded names, so the assertion is
 // on the recorded name rather than a substring of the raw line.
 func theLogShouldRecordAmongTheExcludedPaths(ctx context.Context, path string) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasExcluded {
-		return fmt.Errorf("run log records no excluded line; contents:\n%s", content)
+		return fmt.Errorf("run log records no excluded line; contents:\n%s", log.Raw)
 	}
 	if slices.Contains(log.ExcludedGitignored, path) {
 		return nil
 	}
-	return fmt.Errorf("run log's excluded paths do not include %q; got %+v; contents:\n%s", path, log.ExcludedGitignored, content)
+	return fmt.Errorf("run log's excluded paths do not include %q; got %+v; contents:\n%s", path, log.ExcludedGitignored, log.Raw)
 }
 
 // theLogShouldRecordTheExcludedPaths asserts the exclusion record names exactly the
@@ -290,12 +290,12 @@ func theLogShouldRecordAmongTheExcludedPaths(ctx context.Context, path string) e
 // is what lets it catch a path disclosed twice over — the on-screen count that used
 // to catch that is gone.
 func theLogShouldRecordTheExcludedPaths(ctx context.Context, table *godog.Table) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasExcluded {
-		return fmt.Errorf("run log records no excluded line; contents:\n%s", content)
+		return fmt.Errorf("run log records no excluded line; contents:\n%s", log.Raw)
 	}
 	var want []string
 	for _, row := range table.Rows {
@@ -305,7 +305,7 @@ func theLogShouldRecordTheExcludedPaths(ctx context.Context, table *godog.Table)
 	sort.Strings(got)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
-		return fmt.Errorf("run log's excluded paths: got %+v, want %+v; contents:\n%s", got, want, content)
+		return fmt.Errorf("run log's excluded paths: got %+v, want %+v; contents:\n%s", got, want, log.Raw)
 	}
 	return nil
 }
@@ -314,15 +314,15 @@ func theLogShouldRecordTheExcludedPaths(ctx context.Context, table *godog.Table)
 // the .git directory was withheld — the singleton exclusion csync always applies in a
 // work tree, named for free (there is only ever one) alongside the gitignored paths.
 func theLogShouldRecordThatTheGitDirectoryWasExcluded(ctx context.Context) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasExcluded {
-		return fmt.Errorf("run log records no excluded line; contents:\n%s", content)
+		return fmt.Errorf("run log records no excluded line; contents:\n%s", log.Raw)
 	}
 	if !log.ExcludedGitDir {
-		return fmt.Errorf("run log's excluded line does not note the .git directory; contents:\n%s", content)
+		return fmt.Errorf("run log's excluded line does not note the .git directory; contents:\n%s", log.Raw)
 	}
 	return nil
 }
@@ -334,21 +334,21 @@ func theLogShouldRecordThatTheGitDirectoryWasExcluded(ctx context.Context) error
 // unrounded "43.764397ms" fails the whole-millisecond match, and a "0ms" fails the
 // greater-than-zero check that rounding up exists to uphold.
 func theLoggedDurationShouldBeAPositiveWholeNumberOfMilliseconds(ctx context.Context) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	cmd, ok := log.command("rsync")
 	if !ok {
-		return fmt.Errorf("run log records no rsync command; contents:\n%s", content)
+		return fmt.Errorf("run log records no rsync command; contents:\n%s", log.Raw)
 	}
 	m := wholeMillisRE.FindStringSubmatch(cmd.Duration)
 	if m == nil {
-		return fmt.Errorf("run log records duration %q, want a whole number of milliseconds like %q; contents:\n%s", cmd.Duration, "44ms", content)
+		return fmt.Errorf("run log records duration %q, want a whole number of milliseconds like %q; contents:\n%s", cmd.Duration, "44ms", log.Raw)
 	}
 	ms, _ := strconv.Atoi(m[1])
 	if ms <= 0 {
-		return fmt.Errorf("run log records duration %q, want greater than zero; contents:\n%s", cmd.Duration, content)
+		return fmt.Errorf("run log records duration %q, want greater than zero; contents:\n%s", cmd.Duration, log.Raw)
 	}
 	return nil
 }
@@ -369,20 +369,20 @@ func theLogShouldRecordThatSourcePathAsOneArgument(ctx context.Context) error {
 	if !strings.ContainsAny(out.Source, " \"") {
 		return fmt.Errorf("csync reported source %q, which has no space or quote to test fidelity with", out.Source)
 	}
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	cmd, ok := log.command("rsync")
 	if !ok {
-		return fmt.Errorf("run log records no rsync command; contents:\n%s", content)
+		return fmt.Errorf("run log records no rsync command; contents:\n%s", log.Raw)
 	}
 	for _, a := range cmd.Args {
 		if strings.TrimSuffix(a, "/") == out.Source {
 			return nil
 		}
 	}
-	return fmt.Errorf("run log's rsync argv does not carry source %q as one argument; args=%q; contents:\n%s", out.Source, cmd.Args, content)
+	return fmt.Errorf("run log's rsync argv does not carry source %q as one argument; args=%q; contents:\n%s", out.Source, cmd.Args, log.Raw)
 }
 
 // theLogShouldRecordRunningForTheIgnoreRules asserts a run in a git work tree logged
@@ -392,13 +392,13 @@ func theLogShouldRecordThatSourcePathAsOneArgument(ctx context.Context) error {
 // gates it is deliberately left unlogged. It keys on the "exec <name>" pairing, like
 // the comparison step, so the name appearing elsewhere cannot satisfy it.
 func theLogShouldRecordRunningForTheIgnoreRules(ctx context.Context, name string) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	_, ok := log.command(name)
 	if !ok {
-		return fmt.Errorf("run log records no command %q; contents:\n%s", name, content)
+		return fmt.Errorf("run log records no command %q; contents:\n%s", name, log.Raw)
 	}
 	return nil
 }
@@ -411,13 +411,13 @@ func theLogShouldRecordRunningForTheIgnoreRules(ctx context.Context, name string
 // pins the presence-fidelity fact — the removal was recorded — and isolates it from
 // the transfer scenario by what the run did.
 func theLogShouldRecordTheRemovalThatRan(ctx context.Context) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	rsyncs := log.commands("rsync")
 	if len(rsyncs) < 2 {
-		return fmt.Errorf("run log records %d rsync command(s), want the comparison and the removal; contents:\n%s", len(rsyncs), content)
+		return fmt.Errorf("run log records %d rsync command(s), want the comparison and the removal; contents:\n%s", len(rsyncs), log.Raw)
 	}
 	return nil
 }
@@ -431,12 +431,12 @@ func theLogShouldRecordTheRemovalThatRan(ctx context.Context) error {
 func theLogShouldRecordTheCommandLineThatWasRun(ctx context.Context) error {
 	args, _ := ctx.Value(invokedArgsKey{}).([]string)
 	want := strings.Join(append([]string{"csync"}, args...), " ")
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if log.Invocation != want {
-		return fmt.Errorf("run log records invocation %q, want %q; contents:\n%s", log.Invocation, want, content)
+		return fmt.Errorf("run log records invocation %q, want %q; contents:\n%s", log.Invocation, want, log.Raw)
 	}
 	return nil
 }
@@ -452,15 +452,15 @@ func theLogShouldNameTheSourceAndDestinationReported(ctx context.Context) error 
 	if out.Source == "" || out.Destination == "" {
 		return fmt.Errorf("csync reported an empty operand (source %q, destination %q); nothing to reconcile", out.Source, out.Destination)
 	}
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	if log.Source != out.Source {
-		return fmt.Errorf("run log names source %q, want %q (what csync reported); contents:\n%s", log.Source, out.Source, content)
+		return fmt.Errorf("run log names source %q, want %q (what csync reported); contents:\n%s", log.Source, out.Source, log.Raw)
 	}
 	if log.Destination != out.Destination {
-		return fmt.Errorf("run log names destination %q, want %q (what csync reported); contents:\n%s", log.Destination, out.Destination, content)
+		return fmt.Errorf("run log names destination %q, want %q (what csync reported); contents:\n%s", log.Destination, out.Destination, log.Raw)
 	}
 	return nil
 }
@@ -469,13 +469,13 @@ func theLogShouldNameTheSourceAndDestinationReported(ctx context.Context) error 
 // record names. A count suffices where the paths are generated in bulk; what it
 // guards is that a summarized folder still logs every file beneath it.
 func theLogShouldRecordExcludedPaths(ctx context.Context, want int) error {
-	log, content, err := resolvedLog(ctx)
+	log, err := resolvedLog(ctx)
 	if err != nil {
 		return err
 	}
 	got := len(log.ExcludedGitignored)
 	if got != want {
-		return fmt.Errorf("run log's excluded path count: got %d, want %d; contents:\n%s", got, want, content)
+		return fmt.Errorf("run log's excluded path count: got %d, want %d; contents:\n%s", got, want, log.Raw)
 	}
 	return nil
 }
