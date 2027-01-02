@@ -180,21 +180,18 @@ func withoutVars(env []string, names ...string) []string {
 
 // resolveCsyncArgs splits a scenario's command and substitutes the Gherkin
 // placeholders (`./project`, `user@host:/project`, `<empty>`) with the scenario's
-// real tempdir paths, returning the arguments for the csync binary.
-func resolveCsyncArgs(ctx context.Context, command string) (context.Context, []string, error) {
+// real tempdir paths, returning the arguments for the csync binary. The remote
+// placeholder resolves only once mirrorRemote has run on ctx.
+func resolveCsyncArgs(ctx context.Context, command string) ([]string, error) {
 	parts := strings.Fields(command)
 	if len(parts) == 0 {
-		return ctx, nil, fmt.Errorf("empty command")
+		return nil, fmt.Errorf("empty command")
 	}
 	if parts[0] != "csync" {
-		return ctx, nil, fmt.Errorf("expected command to start with %q, got %q", "csync", parts[0])
+		return nil, fmt.Errorf("expected command to start with %q, got %q", "csync", parts[0])
 	}
 
 	args := parts[1:]
-	ctx, err := mirrorRemote(ctx)
-	if err != nil {
-		return ctx, nil, err
-	}
 
 	// <empty> is a sentinel for an empty-string argument: the step regex and
 	// strings.Fields can't carry a literal "" through the Gherkin command, so
@@ -214,13 +211,17 @@ func resolveCsyncArgs(ctx context.Context, command string) (context.Context, []s
 			args[i] = replacement
 		}
 	}
-	return ctx, args, nil
+	return args, nil
 }
 
 // runCsync runs the csync binary for a scenario's command with the given stdin, and
 // stashes the captured streams and exit code in the context.
 func runCsync(ctx context.Context, command string, stdin io.Reader, dir string) (context.Context, error) {
-	ctx, args, err := resolveCsyncArgs(ctx, command)
+	ctx, err := mirrorRemote(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	args, err := resolveCsyncArgs(ctx, command)
 	if err != nil {
 		return ctx, err
 	}

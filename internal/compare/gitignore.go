@@ -147,8 +147,15 @@ func hasCsyncToml(dir string) bool {
 	return !info.IsDir()
 }
 
+// ignoreSplit holds a change list divided by the local repository's ignore rules:
+// the actions csync still offers, and the ones it withholds.
+type ignoreSplit struct {
+	kept    []Action
+	dropped []Action
+}
+
 // dropIgnoredActions removes from actions any whose path the git repository at dir
-// ignores, returning the surviving actions and the names of those dropped. It closes a
+// ignores, returning the surviving actions and those dropped. It closes a
 // gap the --exclude pre-filter cannot: that filter is built from `git
 // ls-files`, which lists only files present in the LOCAL tree, so on a pull a file
 // that exists only on the remote yet matches a local ignore rule slips past it and
@@ -159,9 +166,9 @@ func hasCsyncToml(dir string) bool {
 // every gitignored change csync declined to offer. The dropped actions are returned
 // whole rather than as names because the withheld disclosure reports each one's verb
 // alongside its path.
-func dropIgnoredActions(ctx context.Context, r *command.Runner, dir string, actions []Action) ([]Action, []Action, error) {
+func dropIgnoredActions(ctx context.Context, r *command.Runner, dir string, actions []Action) (ignoreSplit, error) {
 	if len(actions) == 0 {
-		return actions, nil, nil
+		return ignoreSplit{kept: actions}, nil
 	}
 	paths := make([]string, len(actions))
 	for i, a := range actions {
@@ -169,10 +176,10 @@ func dropIgnoredActions(ctx context.Context, r *command.Runner, dir string, acti
 	}
 	ignored, err := checkIgnored(ctx, r, dir, paths)
 	if err != nil {
-		return nil, nil, err
+		return ignoreSplit{}, err
 	}
 	if len(ignored) == 0 {
-		return actions, nil, nil
+		return ignoreSplit{kept: actions}, nil
 	}
 	kept := make([]Action, 0, len(actions))
 	var dropped []Action
@@ -183,7 +190,7 @@ func dropIgnoredActions(ctx context.Context, r *command.Runner, dir string, acti
 		}
 		kept = append(kept, a)
 	}
-	return kept, dropped, nil
+	return ignoreSplit{kept: kept, dropped: dropped}, nil
 }
 
 // mergeExcluded adds each dropped action's path to names unless it is already

@@ -11,6 +11,7 @@ require (
 	github.com/cucumber/godog v0.15.1
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02
 	github.com/pmezard/go-difflib v1.0.0
+	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	golang.org/x/term v0.44.0
 )
 

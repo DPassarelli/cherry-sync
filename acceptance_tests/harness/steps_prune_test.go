@@ -225,7 +225,7 @@ func thatFileShouldStillBeThere(ctx context.Context) error {
 // thisRunsLog returns the log the run under test wrote: the one run log present that
 // the scenario did not plant. Identifying it by difference rather than by age keeps
 // the assertion off the ordering the pruning scenarios exist to test.
-func thisRunsLog(ctx context.Context) (ParsedLog, string, error) {
+func thisRunsLog(ctx context.Context) (ParsedLog, error) {
 	planted, _ := ctx.Value(seededLogsKey{}).([]string)
 	seeded := make(map[string]bool, len(planted))
 	for _, n := range planted {
@@ -233,7 +233,7 @@ func thisRunsLog(ctx context.Context) (ParsedLog, string, error) {
 	}
 	names, err := scenarioRunLogs(ctx)
 	if err != nil {
-		return ParsedLog{}, "", err
+		return ParsedLog{}, err
 	}
 	var fresh []string
 	for _, n := range names {
@@ -242,7 +242,7 @@ func thisRunsLog(ctx context.Context) (ParsedLog, string, error) {
 		}
 	}
 	if len(fresh) != 1 {
-		return ParsedLog{}, "", fmt.Errorf("want exactly one run log this run wrote, found %d: %v", len(fresh), fresh)
+		return ParsedLog{}, fmt.Errorf("want exactly one run log this run wrote, found %d: %v", len(fresh), fresh)
 	}
 	return parseLogAt(filepath.Join(stateHome(ctx), "cherry-sync", fresh[0]))
 }
@@ -252,12 +252,12 @@ func thisRunsLog(ctx context.Context) (ParsedLog, string, error) {
 // two is what makes the record trustworthy: a run that listed a file it left behind
 // would read as an explanation for an absence that never happened.
 func theLogShouldNameTheRunLogsItPruned(ctx context.Context) error {
-	log, content, err := thisRunsLog(ctx)
+	log, err := thisRunsLog(ctx)
 	if err != nil {
 		return err
 	}
 	if len(log.Pruned) == 0 {
-		return fmt.Errorf("run log names no pruned logs; contents:\n%s", content)
+		return fmt.Errorf("run log names no pruned logs; contents:\n%s", log.Raw)
 	}
 	present, err := scenarioRunLogs(ctx)
 	if err != nil {
@@ -269,7 +269,7 @@ func theLogShouldNameTheRunLogsItPruned(ctx context.Context) error {
 	}
 	for _, n := range log.Pruned {
 		if still[n] {
-			return fmt.Errorf("run log claims to have pruned %q, but it is still there; contents:\n%s", n, content)
+			return fmt.Errorf("run log claims to have pruned %q, but it is still there; contents:\n%s", n, log.Raw)
 		}
 	}
 	return nil
@@ -279,15 +279,15 @@ func theLogShouldNameTheRunLogsItPruned(ctx context.Context) error {
 // rather than being absent. An absent line cannot distinguish a run that pruned
 // nothing from one whose pruning never ran.
 func theLogShouldRecordThatNothingWasPruned(ctx context.Context) error {
-	log, content, err := thisRunsLog(ctx)
+	log, err := thisRunsLog(ctx)
 	if err != nil {
 		return err
 	}
 	if !log.HasPruned {
-		return fmt.Errorf("run log records no pruned line at all; contents:\n%s", content)
+		return fmt.Errorf("run log records no pruned line at all; contents:\n%s", log.Raw)
 	}
 	if len(log.Pruned) != 0 {
-		return fmt.Errorf("run log names %d pruned log(s), want none; contents:\n%s", len(log.Pruned), content)
+		return fmt.Errorf("run log names %d pruned log(s), want none; contents:\n%s", len(log.Pruned), log.Raw)
 	}
 	return nil
 }

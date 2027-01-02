@@ -11,6 +11,8 @@ import (
 // and the test assertions: when the format changes, parseLog is the only thing that
 // changes with it, rather than a substring match in every step that reads a log.
 type ParsedLog struct {
+	// Raw is the log's full text, for error messages that show what was recorded.
+	Raw         string
 	Started     bool
 	Version     string
 	Invocation  string
@@ -125,7 +127,7 @@ var (
 // single parsing facade the log assertions read through, so a change to the log
 // format only has to be absorbed here.
 func parseLog(content string) ParsedLog {
-	var log ParsedLog
+	log := ParsedLog{Raw: content}
 
 	started := logStartedRE.FindStringSubmatch(content)
 	if started != nil {

@@ -55,4 +55,4 @@ pre-commit:
 pre-push:
   commands:
     verify:
-      run: ./_scripts/verify.sh --lint --security
+      run: ./_scripts/verify.sh --lint --style --security
