@@ -139,6 +139,21 @@ jobs:
       - name: Format
         run: ./_scripts/verify.sh --format
 
+  # Style gate. Platform-independent like gosec, so it runs once; the backstop
+  # for the pre-push hook.
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Style
+        run: ./_scripts/verify.sh --style
+
   # Dependency manifest gate. Platform-independent, so it runs once.
   manifest:
     runs-on: ubuntu-latest
@@ -156,16 +171,16 @@ jobs:
   # Single stable status check to require in branch protection. The matrix leg
   # names can change freely underneath this gate without breaking the required
   # check. `needs.*.result` aggregates the gating jobs — "success" only if the
-  # whole test matrix, gosec, gofmt, and manifest all passed. `if: always()` makes
+  # whole test matrix, gosec, gofmt, style, and manifest all passed. `if: always()` makes
   # the gate run even when a dependency fails (a skipped required check would
   # itself block the merge).
   ci-gate:
     name: ci-gate
-    needs: [test, gosec, gofmt, manifest]
+    needs: [test, gosec, gofmt, style, manifest]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require all gating jobs to have succeeded
         run: |
-          echo "test=${{ needs.test.result }} gosec=${{ needs.gosec.result }} gofmt=${{ needs.gofmt.result }} manifest=${{ needs.manifest.result }}"
-          [ "${{ needs.test.result }}" = "success" ] && [ "${{ needs.gosec.result }}" = "success" ] && [ "${{ needs.gofmt.result }}" = "success" ] && [ "${{ needs.manifest.result }}" = "success" ]
+          echo "test=${{ needs.test.result }} gosec=${{ needs.gosec.result }} gofmt=${{ needs.gofmt.result }} style=${{ needs.style.result }} manifest=${{ needs.manifest.result }}"
+          [ "${{ needs.test.result }}" = "success" ] && [ "${{ needs.gosec.result }}" = "success" ] && [ "${{ needs.gofmt.result }}" = "success" ] && [ "${{ needs.style.result }}" = "success" ] && [ "${{ needs.manifest.result }}" = "success" ]

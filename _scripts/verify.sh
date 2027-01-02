@@ -14,12 +14,12 @@ set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 
 # all_checks is also the order checks run and appear in the summary.
-all_checks="test format lint security manifest"
+all_checks="test format lint style security manifest"
 
 # usage prints the help text.
 usage() {
   cat <<'EOF'
-Usage: verify.sh [--test] [--format] [--lint] [--security] [--manifest]
+Usage: verify.sh [--test] [--format] [--lint] [--style] [--security] [--manifest]
 
 Runs the selected checks (all of them when none is given), keeps going past
 failures, then prints a summary. Exits 1 if any check failed.
@@ -27,6 +27,7 @@ failures, then prints a summary. Exits 1 if any check failed.
   --test      behavior is correct (the full test suite)
   --format    code matches the canonical layout
   --lint      code avoids suspicious or non-idiomatic constructs
+  --style     code follows the project's mechanical style rules
   --security  code and dependencies have no known security problems
   --manifest  declared dependencies match what the code uses
   -h, --help  print this help
@@ -61,6 +62,11 @@ check_lint() {
   go vet ./...
 }
 
+# check_style runs the style checks at their pinned version.
+check_style() {
+  ./_scripts/go-critic.sh
+}
+
 # check_security runs static security analysis at its pinned version.
 check_security() {
   ./_scripts/gosec.sh
@@ -81,7 +87,7 @@ done
 selected=""
 for arg in "$@"; do
   case "$arg" in
-    --test|--format|--lint|--security|--manifest) selected="$selected ${arg#--}" ;;
+    --test|--format|--lint|--style|--security|--manifest) selected="$selected ${arg#--}" ;;
     *)
       echo "verify.sh: unknown option '$arg'" >&2
       usage >&2
