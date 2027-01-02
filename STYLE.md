@@ -103,7 +103,6 @@ Go lets a function return any number of values, but a long return list is a desi
 
 - `(T, error)` — the everyday Go pattern; two values, always fine.
 - comma-ok `(T, bool)` — `v, ok := m[k]`, `v, ok := x.(T)`; idiomatic and clear.
-- A small, well-known positional tuple where order is self-evident — e.g. `strings.Cut`'s `(before, after, found string, bool)`. Three values, but the names are obvious from the operation; a struct would read worse. Reach for this sparingly: when in doubt, the struct is the safer default.
 
 ## File length
 

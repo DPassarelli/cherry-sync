@@ -32,3 +32,12 @@ func cleanupFuncResult(m dsl.Matcher) {
 		Where(m["r"].Type.Underlying().Is(`func()`) || m["r"].Type.Underlying().Is(`func() error`)).
 		Report(`own the resource instead of returning a cleanup func (STYLE.md: returning many values)`)
 }
+
+// manyResultsLiteral flags a function literal returning three or more values.
+// go-critic's tooManyResultsChecker covers declared functions and methods but not
+// literals, and STYLE's cap applies to every function.
+func manyResultsLiteral(m dsl.Matcher) {
+	m.Match(`func($*_) $*_ { $*_ }`).
+		Where(m["$$"].Type.Is(`func($*_) ($_, $_, $_, $*_)`)).
+		Report(`bundle three or more results into a named struct (STYLE.md: returning many values)`)
+}

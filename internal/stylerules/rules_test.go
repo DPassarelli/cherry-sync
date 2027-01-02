@@ -140,3 +140,10 @@ func runStyleCheck(t *testing.T, pkg string) map[string]map[int]bool {
 func TestCleanupFunc(t *testing.T) {
 	checkFixture(t, "cleanupfunc")
 }
+
+// Behavior: a function, method, or function literal returning three or more
+// values is flagged, named or not; the (T, error) and comma-ok (T, bool) pairs
+// are allowed.
+func TestTooManyResults(t *testing.T) {
+	checkFixture(t, "manyresults")
+}
