@@ -1,11 +1,15 @@
 package view
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/dpassarelli/cherry-sync/internal/compare"
 )
 
 // applyGateKey sends one keypress to the gate model and returns both the updated
@@ -16,14 +20,49 @@ func applyGateKey(m largeSetModel, key tea.KeyMsg) (largeSetModel, tea.Cmd) {
 	return updated.(largeSetModel), cmd
 }
 
-// TestLargeSetWarning pins the warning's wording against the mockup in issue #61.
-// It must name the limit rather than the actual count: the point is that csync has
-// a stated design boundary, not that this particular run happens to exceed it.
+// largeSetActions builds a change set holding n actions of each verb given, in
+// the order given, so a test can state the mix it needs in one line.
+func largeSetActions(counts ...verbCount) []compare.Action {
+	var out []compare.Action
+	for _, c := range counts {
+		for i := range c.n {
+			out = append(out, compare.Action{Verb: c.verb, Path: fmt.Sprintf("%s-%d", c.verb, i)})
+		}
+	}
+	return out
+}
+
+// verbCount is one verb and how many actions largeSetActions should give it.
+type verbCount struct {
+	verb string
+	n    int
+}
+
+// Behavior: the warning states the change set csync found, tallied by action most
+// frequent first, and then the limit that keeps it out of the picker, each as its
+// own sentence. The count is what the user is about to commit to with enter.
 func TestLargeSetWarning(t *testing.T) {
-	got := largeSetWarning()
-	want := "There are more than 200 files that need to be synced. This program is not designed for working with large file sets."
-	if got != want {
+	actions := largeSetActions(verbCount{"delete", 34}, verbCount{"update", 900}, verbCount{"create", 300})
+
+	got := largeSetWarning(actions)
+
+	want := []string{
+		"1,234 changes found (900 update · 300 create · 34 delete).",
+		"That's too many to pick one at a time; csync only lists up to 200.",
+	}
+	if !slices.Equal(got, want) {
 		t.Errorf("largeSetWarning() = %q, want %q", got, want)
+	}
+}
+
+// Behavior: a set whose changes all share one action still states that action's
+// count, so the tally reads the same way whatever the mix.
+func TestLargeSetWarningSingleVerb(t *testing.T) {
+	got := largeSetWarning(largeSetActions(verbCount{"update", 250}))[0]
+
+	want := "250 changes found (250 update)."
+	if got != want {
+		t.Errorf("first sentence = %q, want %q", got, want)
 	}
 }
 
@@ -31,11 +70,26 @@ func TestLargeSetWarning(t *testing.T) {
 // LargeSetLimit and the sentence must follow, or the warning states a boundary
 // csync no longer enforces.
 func TestLargeSetWarningTracksTheLimit(t *testing.T) {
-	if !strings.Contains(largeSetWarning(), "200") {
-		t.Fatalf("this test is stale: it assumes LargeSetLimit is 200, but the warning reads %q", largeSetWarning())
+	limitSentence := largeSetWarning(largeSetActions(verbCount{"update", 250}))[1]
+	if !strings.Contains(limitSentence, "200") {
+		t.Fatalf("this test is stale: it assumes LargeSetLimit is 200, but the warning reads %q", limitSentence)
 	}
 	if LargeSetLimit != 200 {
 		t.Errorf("LargeSetLimit = %d, but the warning still says 200", LargeSetLimit)
+	}
+}
+
+// Behavior: the hint names how many changes enter would sync, since enter commits to
+// all of them.
+func TestLargeSetHint(t *testing.T) {
+	segments := largeSetHint(1234)
+
+	var plain strings.Builder
+	for _, s := range segments {
+		plain.WriteString(s.text)
+	}
+	if got, want := plain.String(), "enter to sync all 1,234 · ctrl-c to cancel"; got != want {
+		t.Errorf("hint text = %q, want %q", got, want)
 	}
 }
 
@@ -87,18 +141,37 @@ func TestGateIgnoresEverythingElse(t *testing.T) {
 	}
 }
 
+// testWarning is a representative warning for the layout tests, which care about
+// how the sentences are laid out rather than what they say.
+var testWarning = largeSetWarning(largeSetActions(verbCount{"update", 900}, verbCount{"create", 300}, verbCount{"delete", 34}))
+
 // TestGateViewShowsBothLines checks the gate leaves its warning on screen. Unlike
 // the spinner, which erases itself so the picker can draw in the row it vacated,
 // nothing follows the gate — so the frame it drew is what the user is left looking
 // at, and both the warning and the keys that answer it have to be in it.
 func TestGateViewShowsBothLines(t *testing.T) {
-	got := largeSetModel{}.View()
+	m := largeSetModel{actions: largeSetActions(verbCount{"update", 900}, verbCount{"create", 300}, verbCount{"delete", 34})}
 
-	if !strings.Contains(got, largeSetWarning()) {
-		t.Errorf("View() = %q, want it to contain the warning", got)
+	got := m.View()
+
+	for _, sentence := range testWarning {
+		if !strings.Contains(got, sentence) {
+			t.Errorf("View() = %q, want it to contain %q", got, sentence)
+		}
 	}
 	if !strings.Contains(got, "enter") || !strings.Contains(got, "ctrl-c") {
 		t.Errorf("View() = %q, want it to name both keys", got)
+	}
+}
+
+// Behavior: each sentence of the warning starts its own row, under the marker's text
+// column, so the limit reads as a separate statement from the count.
+func TestGateStartsEachSentenceOnItsOwnRow(t *testing.T) {
+	got := largeSetLines(testWarning, 200)
+
+	want := []string{warnMarker + testWarning[0], warnIndent + testWarning[1]}
+	if !slices.Equal(got, want) {
+		t.Errorf("largeSetLines() = %q, want %q", got, want)
 	}
 }
 
@@ -108,7 +181,7 @@ func TestGateViewShowsBothLines(t *testing.T) {
 // limitation. Each line the gate emits must fit.
 func TestGateWrapsToTerminalWidth(t *testing.T) {
 	for _, width := range []int{40, 60, 80, 100} {
-		for _, line := range largeSetLines(width) {
+		for _, line := range largeSetLines(testWarning, width) {
 			if lipgloss.Width(line) > width {
 				t.Errorf("at width %d, line %q occupies %d cells", width, line, lipgloss.Width(line))
 			}
@@ -120,8 +193,8 @@ func TestGateWrapsToTerminalWidth(t *testing.T) {
 // statement about what csync will not do, and a wrap that swallowed a clause would
 // leave a sentence that still reads as English but no longer says it.
 func TestGateWrapKeepsEveryWord(t *testing.T) {
-	joined := strings.Join(strings.Fields(strings.Join(largeSetLines(40), " ")), " ")
-	for _, word := range strings.Fields(largeSetWarning()) {
+	joined := strings.Join(strings.Fields(strings.Join(largeSetLines(testWarning, 40), " ")), " ")
+	for _, word := range strings.Fields(strings.Join(testWarning, " ")) {
 		if !strings.Contains(joined, word) {
 			t.Errorf("wrapping at width 40 lost %q; got %q", word, joined)
 		}
@@ -131,12 +204,11 @@ func TestGateWrapKeepsEveryWord(t *testing.T) {
 // TestGateUnknownWidthStillRenders covers the frame Bubble Tea may ask for before
 // the first WindowSizeMsg arrives, when the gate has no width to wrap to.
 func TestGateUnknownWidthStillRenders(t *testing.T) {
-	lines := largeSetLines(0)
-	if len(lines) == 0 {
-		t.Fatal("largeSetLines(0) returned nothing")
-	}
-	if !strings.Contains(strings.Join(lines, " "), "large file sets") {
-		t.Errorf("largeSetLines(0) = %q, want the unwrapped warning", lines)
+	got := largeSetLines(testWarning, 0)
+
+	want := []string{warnMarker + testWarning[0], warnIndent + testWarning[1]}
+	if !slices.Equal(got, want) {
+		t.Errorf("largeSetLines(0) = %q, want the unwrapped warning %q", got, want)
 	}
 }
 

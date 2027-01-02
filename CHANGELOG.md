@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Pressing `d` while a diff is open closes it, the same as Esc, so `d` toggles the diff open and shut.
+- When there are too many changes to pick from, the warning now says how many were found and groups them by action. (#160)
 
 ## [1.4.0] - 2026-11-17
 

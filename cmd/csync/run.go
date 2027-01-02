@@ -216,10 +216,10 @@ func run() (code int) {
 		if len(result.Actions) > view.LargeSetLimit {
 			// Past this many changes csync stops offering a choice (#61). A list this
 			// long is not something anyone reviews a row at a time, so rather than
-			// render one, it states its design limit and offers the whole set or
+			// render one, it states the size of the set and offers all of it or
 			// nothing. Enter here means every change, which is why the gate accepts
 			// nothing else.
-			proceed, gateErr := view.RunLargeSetGate()
+			proceed, gateErr := view.RunLargeSetGate(result.Actions)
 			if gateErr != nil {
 				fmt.Fprintln(os.Stderr, gateErr)
 				return 1

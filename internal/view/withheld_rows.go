@@ -147,15 +147,22 @@ func verbTally(actions []compare.Action) map[string]int {
 }
 
 // describeVerbs writes a folded row's actions: the bare verb when they all agree,
-// or each verb's count otherwise, most frequent first and ties by name, so the same
-// set of changes always reads the same way.
+// or each verb's count otherwise.
 func describeVerbs(tally map[string]int) string {
+	if len(tally) == 1 {
+		for v := range tally {
+			return v
+		}
+	}
+	return countVerbs(tally)
+}
+
+// countVerbs writes each verb's count, most frequent first and ties by name, so the
+// same set of changes always reads the same way.
+func countVerbs(tally map[string]int) string {
 	verbs := make([]string, 0, len(tally))
 	for v := range tally {
 		verbs = append(verbs, v)
-	}
-	if len(verbs) == 1 {
-		return verbs[0]
 	}
 	slices.SortFunc(verbs, func(a, b string) int {
 		return cmp.Or(cmp.Compare(tally[b], tally[a]), cmp.Compare(a, b))
